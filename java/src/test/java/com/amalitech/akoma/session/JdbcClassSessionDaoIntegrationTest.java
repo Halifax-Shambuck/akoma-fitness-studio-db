@@ -12,6 +12,7 @@ import com.amalitech.akoma.db.TransactionPerTest;
 import java.net.URI;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,10 +35,7 @@ class JdbcClassSessionDaoIntegrationTest {
   void beginTransaction() throws SQLException {
     transaction = TransactionPerTest.begin();
     sessions = new JdbcClassSessionDao(transaction.dataSource());
-    fullClass = sessions.findAll().stream()
-        .filter(session -> session.startsAt().isEqual(FULL_CLASS_START))
-        .findFirst()
-        .orElseThrow();
+    fullClass = sessions.findStartingAt(FULL_CLASS_START).getFirst();
   }
 
   @AfterEach
@@ -59,6 +57,20 @@ class JdbcClassSessionDaoIntegrationTest {
     ClassSession created = sessions.create(newSession(10, new Delivery.InPerson()));
 
     assertInstanceOf(Delivery.InPerson.class, created.delivery());
+  }
+
+  @Test
+  void findStartingAtReturnsTheSeededClassAtThatTime() {
+    List<ClassSession> found = sessions.findStartingAt(FULL_CLASS_START);
+
+    assertAll(
+        () -> assertEquals(1, found.size()),
+        () -> assertEquals(8, found.getFirst().capacity()));
+  }
+
+  @Test
+  void findStartingAtIsEmptyWhenNoClassStartsThen() {
+    assertTrue(sessions.findStartingAt(FREE_SLOT).isEmpty());
   }
 
   @Test

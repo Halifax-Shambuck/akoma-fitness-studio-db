@@ -14,6 +14,14 @@ public interface MemberDao {
 
   Optional<Member> findById(int memberId);
 
+  /** Looks a member up by email, their unique natural key. */
+  Optional<Member> findByEmail(EmailAddress email);
+
+  /**
+   * Loads every member, unpaged, sorted by name and then id. No index supports that order, so
+   * the database sorts the whole table: fine for a studio's membership, and a paged lookup should
+   * replace this before the list grows large.
+   */
   List<Member> findAll();
 
   /** Returns false when no member has that id. */

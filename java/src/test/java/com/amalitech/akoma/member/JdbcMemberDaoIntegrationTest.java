@@ -62,6 +62,18 @@ class JdbcMemberDaoIntegrationTest {
   }
 
   @Test
+  void findByEmailFindsTheSeededMemberWhicheverCaseIsTyped() {
+    Member kwame = members.findByEmail(new EmailAddress("KWAME.O@Example.com")).orElseThrow();
+
+    assertEquals(KWAME, kwame.email());
+  }
+
+  @Test
+  void findByEmailIsEmptyForAnUnknownEmail() {
+    assertTrue(members.findByEmail(new EmailAddress("nobody@example.com")).isEmpty());
+  }
+
+  @Test
   void findAllIncludesTheSeededMembers() {
     assertTrue(members.findAll().stream().anyMatch(member -> member.email().equals(KWAME)));
   }
@@ -136,10 +148,7 @@ class JdbcMemberDaoIntegrationTest {
 
   @Test
   void aMemberWithHistoryCannotBeDeleted() {
-    Member kwame = members.findAll().stream()
-        .filter(member -> member.email().equals(KWAME))
-        .findFirst()
-        .orElseThrow();
+    Member kwame = members.findByEmail(KWAME).orElseThrow();
 
     RuleViolationException refusal =
         assertThrows(RuleViolationException.class, () -> members.delete(kwame.memberId()));

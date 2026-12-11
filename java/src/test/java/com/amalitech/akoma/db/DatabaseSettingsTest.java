@@ -9,7 +9,8 @@ import org.junit.jupiter.api.Test;
 
 class DatabaseSettingsTest {
 
-  private static final String URL = "jdbc:postgresql://localhost:5432/akoma";
+  // Deliberately not a real database: this unit test checks the record, not a connection.
+  private static final String URL = "jdbc:postgresql://db.example.invalid:5432/test";
 
   @Test
   void toStringNeverRevealsThePassword() {

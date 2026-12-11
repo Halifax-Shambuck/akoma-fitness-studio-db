@@ -34,6 +34,12 @@ public final class JdbcClassSessionDao implements ClassSessionDao {
       FROM class_session
       WHERE session_id = ?
       """;
+  private static final String SELECT_BY_START_SQL = """
+      SELECT session_id, class_type_id, trainer_id, starts_at, capacity, delivery_mode, join_url
+      FROM class_session
+      WHERE starts_at = ?
+      ORDER BY session_id
+      """;
   private static final String SELECT_ALL_SQL = """
       SELECT session_id, class_type_id, trainer_id, starts_at, capacity, delivery_mode, join_url
       FROM class_session
@@ -64,7 +70,7 @@ public final class JdbcClassSessionDao implements ClassSessionDao {
       statement.setInt(2, newSession.trainerId());
       statement.setObject(3, newSession.startsAt());
       statement.setInt(4, newSession.capacity());
-      bindDelivery(statement, 5, newSession.delivery());
+      bindDelivery(statement, 5, 6, newSession.delivery());
       try (ResultSet row = statement.executeQuery()) {
         // RETURNING yields exactly the one inserted row, so there is always a row to read.
         row.next();
@@ -89,15 +95,24 @@ public final class JdbcClassSessionDao implements ClassSessionDao {
   }
 
   @Override
+  public List<ClassSession> findStartingAt(OffsetDateTime startsAt) {
+    try (Connection connection = dataSource.getConnection();
+        PreparedStatement statement = connection.prepareStatement(SELECT_BY_START_SQL)) {
+      statement.setObject(1, startsAt);
+      try (ResultSet rows = statement.executeQuery()) {
+        return toSessions(rows);
+      }
+    } catch (SQLException failure) {
+      throw SqlExceptionTranslator.translate("find classes starting at " + startsAt, failure);
+    }
+  }
+
+  @Override
   public List<ClassSession> findAll() {
     try (Connection connection = dataSource.getConnection();
         PreparedStatement statement = connection.prepareStatement(SELECT_ALL_SQL);
         ResultSet rows = statement.executeQuery()) {
-      List<ClassSession> sessions = new ArrayList<>();
-      while (rows.next()) {
-        sessions.add(toSession(rows));
-      }
-      return List.copyOf(sessions);
+      return toSessions(rows);
     } catch (SQLException failure) {
       throw SqlExceptionTranslator.translate("list classes", failure);
     }
@@ -111,7 +126,7 @@ public final class JdbcClassSessionDao implements ClassSessionDao {
       statement.setInt(2, session.trainerId());
       statement.setObject(3, session.startsAt());
       statement.setInt(4, session.capacity());
-      bindDelivery(statement, 5, session.delivery());
+      bindDelivery(statement, 5, 6, session.delivery());
       statement.setInt(7, session.sessionId());
       return statement.executeUpdate() == 1;
     } catch (SQLException failure) {
@@ -132,18 +147,26 @@ public final class JdbcClassSessionDao implements ClassSessionDao {
 
   // Exhaustive switch over the sealed Delivery type: no default, so a new variant is a
   // compile error here until it is mapped to its columns.
-  private static void bindDelivery(PreparedStatement statement, int modeIndex, Delivery delivery)
-      throws SQLException {
+  private static void bindDelivery(PreparedStatement statement, int modeIndex, int joinUrlIndex,
+      Delivery delivery) throws SQLException {
     switch (delivery) {
       case Delivery.InPerson() -> {
         statement.setString(modeIndex, IN_PERSON);
-        statement.setNull(modeIndex + 1, Types.VARCHAR);
+        statement.setNull(joinUrlIndex, Types.VARCHAR);
       }
       case Delivery.Virtual(URI joinUrl) -> {
         statement.setString(modeIndex, VIRTUAL);
-        statement.setString(modeIndex + 1, joinUrl.toString());
+        statement.setString(joinUrlIndex, joinUrl.toString());
       }
     }
+  }
+
+  private static List<ClassSession> toSessions(ResultSet rows) throws SQLException {
+    List<ClassSession> sessions = new ArrayList<>();
+    while (rows.next()) {
+      sessions.add(toSession(rows));
+    }
+    return List.copyOf(sessions);
   }
 
   private static ClassSession toSession(ResultSet row) throws SQLException {

@@ -16,6 +16,7 @@ import java.net.URI;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.Optional;
 import javax.sql.DataSource;
 
 /**
@@ -25,8 +26,15 @@ import javax.sql.DataSource;
  */
 public final class Demo {
 
-  private static final OffsetDateTime FULL_CLASS_START = OffsetDateTime.parse("2025-02-07T12:00Z");
-  private static final String KWAME_EMAIL = "kwame.o@example.com";
+  // Rows created by sql/04_seed.sql that the demo relies on. If the seed changes, these are the
+  // only lines to update; a missing row stops the demo with a message saying how to restore it.
+  private static final EmailAddress SEEDED_MEMBER_WITH_HISTORY =
+      new EmailAddress("kwame.o@example.com");
+  private static final OffsetDateTime SEEDED_FULL_CLASS_START =
+      OffsetDateTime.parse("2025-02-07T12:00Z");
+  private static final OffsetDateTime SEEDED_VIRTUAL_CLASS_START =
+      OffsetDateTime.parse("2025-02-28T18:00Z");
+
   private static final String INJECTION_ATTEMPT = "Robert'); DROP TABLE member; --";
   private static final URI DEMO_JOIN_URL = URI.create("https://meet.example.com/akoma/demo");
   private static final int DEMO_CAPACITY = 20;
@@ -57,8 +65,8 @@ public final class Demo {
 
   private void demonstrateMemberCrud() {
     section("Member: create, read, update, delete");
-    EmailAddress email = new EmailAddress("Demo." + System.currentTimeMillis() + "@Example.com");
-    Member created = members.create(new NewMember("Demo Member", email, "0240000099"));
+    Member created =
+        members.create(new NewMember("Demo Member", uniqueDemoEmail("Demo"), "0240000099"));
     show("created (email stored lower case)", created);
     show("read back", members.findById(created.memberId()).orElseThrow());
     show("phone updated", members.update(created.withPhone("0240000098")));
@@ -69,8 +77,8 @@ public final class Demo {
 
   private void demonstrateInjectionIsHarmless() {
     section("SQL injection attempt, passed as a parameter");
-    EmailAddress email = new EmailAddress("bobby." + System.currentTimeMillis() + "@example.com");
-    Member stored = members.create(new NewMember(INJECTION_ATTEMPT, email, "0240000097"));
+    Member stored = members.create(
+        new NewMember(INJECTION_ATTEMPT, uniqueDemoEmail("bobby"), "0240000097"));
     show("stored the name as plain text", stored.fullName());
     show("member table still there, members", members.findAll().size());
     show("deleted", members.delete(stored.memberId()));
@@ -80,17 +88,15 @@ public final class Demo {
     section("Member: rules the database enforces");
     attempt("register another member with Kwame's email in capitals", () -> members.create(
         new NewMember("Kwame Again", new EmailAddress("KWAME.O@EXAMPLE.COM"), "0201234567")));
-    Member kwame = members.findAll().stream()
-        .filter(member -> member.email().value().equals(KWAME_EMAIL))
-        .findFirst()
-        .orElseThrow();
+    Member kwame = requireSeeded(members.findByEmail(SEEDED_MEMBER_WITH_HISTORY),
+        "member " + SEEDED_MEMBER_WITH_HISTORY);
     attempt("delete Kwame, who has plan and booking history",
         () -> members.delete(kwame.memberId()));
   }
 
   private void demonstrateSessionCrud() {
     section("Class session: create, read, update, delete (a virtual class)");
-    ClassSession template = findVirtualSession();
+    ClassSession template = seededClassStartingAt(SEEDED_VIRTUAL_CLASS_START);
     OffsetDateTime start =
         OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MINUTES).plusDays(DAYS_AHEAD);
     ClassSession created = sessions.create(new NewClassSession(template.classTypeId(),
@@ -104,7 +110,7 @@ public final class Demo {
 
   private void demonstrateSessionRules() {
     section("Class session: rules the database enforces");
-    ClassSession fullClass = findSessionStartingAt(FULL_CLASS_START);
+    ClassSession fullClass = seededClassStartingAt(SEEDED_FULL_CLASS_START);
     show("Strength, 7 Feb 12:00 (8 of 8 booked)", fullClass);
     attempt("lower its capacity to " + CAPACITY_BELOW_BOOKINGS,
         () -> sessions.update(fullClass.withCapacity(CAPACITY_BELOW_BOOKINGS)));
@@ -115,18 +121,20 @@ public final class Demo {
             new Delivery.InPerson())));
   }
 
-  private ClassSession findVirtualSession() {
-    return sessions.findAll().stream()
-        .filter(session -> session.delivery() instanceof Delivery.Virtual)
-        .findFirst()
-        .orElseThrow();
+  private ClassSession seededClassStartingAt(OffsetDateTime start) {
+    return requireSeeded(sessions.findStartingAt(start).stream().findFirst(),
+        "class starting at " + start);
   }
 
-  private ClassSession findSessionStartingAt(OffsetDateTime start) {
-    return sessions.findAll().stream()
-        .filter(session -> session.startsAt().isEqual(start))
-        .findFirst()
-        .orElseThrow();
+  private static <T> T requireSeeded(Optional<T> found, String description) {
+    return found.orElseThrow(() -> new IllegalStateException(
+        "Seeded " + description + " not found: rebuild the database with sql/rebuild.sql"));
+  }
+
+  // A fresh address on every run, so rerunning the demo never clashes with member_email_unique.
+  // The mixed-case domain shows that the email is stored lower case.
+  private static EmailAddress uniqueDemoEmail(String prefix) {
+    return new EmailAddress(prefix + "." + System.currentTimeMillis() + "@Example.com");
   }
 
   // A refusal is the expected outcome here, so it is reported, not rethrown; an unexpected

@@ -1,5 +1,6 @@
 package com.amalitech.akoma.session;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -15,6 +16,16 @@ public interface ClassSessionDao {
 
   Optional<ClassSession> findById(int sessionId);
 
+  /**
+   * Returns the classes that start at that moment. A list, because a start time is not unique:
+   * different trainers can teach at the same time.
+   */
+  List<ClassSession> findStartingAt(OffsetDateTime startsAt);
+
+  /**
+   * Loads every class, unpaged, in start order. Fine for a studio's timetable; a date-range
+   * lookup should replace this before callers need only part of the schedule.
+   */
   List<ClassSession> findAll();
 
   /** Returns false when no class has that id. */

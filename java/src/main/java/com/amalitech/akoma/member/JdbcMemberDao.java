@@ -27,6 +27,11 @@ public final class JdbcMemberDao implements MemberDao {
       FROM member
       WHERE member_id = ?
       """;
+  private static final String SELECT_BY_EMAIL_SQL = """
+      SELECT member_id, full_name, email, phone, registered_at
+      FROM member
+      WHERE email = ?
+      """;
   private static final String SELECT_ALL_SQL = """
       SELECT member_id, full_name, email, phone, registered_at
       FROM member
@@ -75,6 +80,19 @@ public final class JdbcMemberDao implements MemberDao {
       }
     } catch (SQLException failure) {
       throw SqlExceptionTranslator.translate("find member " + memberId, failure);
+    }
+  }
+
+  @Override
+  public Optional<Member> findByEmail(EmailAddress email) {
+    try (Connection connection = dataSource.getConnection();
+        PreparedStatement statement = connection.prepareStatement(SELECT_BY_EMAIL_SQL)) {
+      statement.setString(1, email.value());
+      try (ResultSet row = statement.executeQuery()) {
+        return row.next() ? Optional.of(toMember(row)) : Optional.empty();
+      }
+    } catch (SQLException failure) {
+      throw SqlExceptionTranslator.translate("find member by email", failure);
     }
   }
 
