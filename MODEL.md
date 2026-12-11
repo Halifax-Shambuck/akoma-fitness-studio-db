@@ -127,7 +127,7 @@ erDiagram
     CLASS_SESSION ||--o{ BOOKING : "is reserved by"
     CLASS_TYPE ||--o{ CLASS_SESSION : "is scheduled as"
     TRAINER ||--o{ CLASS_SESSION : leads
-    MEMBER ||--|{ MEMBER_PLAN : "has plan periods"
+    MEMBER ||--o{ MEMBER_PLAN : "has plan periods"
     MEMBERSHIP_PLAN ||--o{ MEMBER_PLAN : "is held in"
     STAFF ||--o{ MEMBER_PLAN : records
     MEMBERSHIP_PLAN ||--|{ PLAN_PRICE : "has price periods"
@@ -143,7 +143,7 @@ erDiagram
 | CLASS_SESSION to BOOKING | A session is reserved by zero or many bookings (at most `capacity` active) | A booking reserves exactly one session |
 | CLASS_TYPE to CLASS_SESSION | A class type is scheduled as zero or many sessions | A session is of exactly one class type |
 | TRAINER to CLASS_SESSION | A trainer leads zero or many sessions | A session is led by exactly one trainer |
-| MEMBER to MEMBER_PLAN | A member has one or many plan periods | A plan period belongs to exactly one member |
+| MEMBER to MEMBER_PLAN | A member has zero or many plan periods | A plan period belongs to exactly one member |
 | MEMBERSHIP_PLAN to MEMBER_PLAN | A plan is held in zero or many plan periods | A plan period is for exactly one plan |
 | STAFF to MEMBER_PLAN | A staff member records zero or many plan periods | A plan period is recorded by exactly one staff member |
 | MEMBERSHIP_PLAN to PLAN_PRICE | A plan has one or many price periods | A price period prices exactly one plan |
@@ -202,3 +202,4 @@ A second trigger refuses lowering a session's capacity below its current booking
 | 19 | Notes are copied onto every booking | One `MEMBER_NOTE` row per distinct note per member | A note describes the member, not a booking (the full reasoning is in the rationale) |
 | 20 | "Last month", "last 30 days" and "today" | Today = 2025-02-28 as a fixed date in the queries; last month = February 2025; last 30 days = 2025-01-29 to 2025-02-28 | As stated in BUSINESS_QUESTIONS.md; using `CURRENT_DATE` would give different answers each day |
 | 21 | Q1 and Q3 must show unbooked sessions and members who never booked, but a bookings export cannot contain them | Seed one clearly labelled unbooked **virtual** session (2025-02-28) and one member with no bookings | Proves the queries keep zero-activity rows; it also exercises the virtual-class design |
+| 22 | Must every member always have a plan? | No: **zero or many** plan periods. A member can register before choosing a plan | A foreign key cannot force "at least one child row"; forcing it would need a deferred trigger for a rule the business never stated |
