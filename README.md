@@ -1,40 +1,89 @@
-# Akoma Fitness Studio: Data and Business Questions
+# Akoma Fitness Studio: Data Foundation
 
-Starter materials for the **Database Fundamentals** applied lab. Read the lab brief
-alongside these files; it explains the business and how your work is assessed.
-There is no starter code: you design and build the database from the brief.
+A PostgreSQL database and a Java data-access layer that replace Akoma Fitness Studio's
+spreadsheets. They answer the owner's questions, make it impossible to book a class past its
+capacity, keep every member's plan and booking history, and record who changed prices, plans
+and bookings, and when.
 
-## What you are given
+**Start with [MODEL.md](MODEL.md):** the conceptual and logical ERDs, the ambiguity log, and the
+design rationale, including a table of every business rule with how it is enforced and how it
+is proven. The questions the database answers are in
+[BUSINESS_QUESTIONS.md](BUSINESS_QUESTIONS.md).
 
-- `data/class_bookings.csv`, `data/plans.csv`, `data/plan_changes.csv`: today's records.
-- `BUSINESS_QUESTIONS.md`: the questions your database and SQL must answer, and the
-  rule it must enforce. Your schema and queries are checked against it.
+## What is where
 
-The files are exports from how the business keeps its records today. They are messy
-on purpose. Read them before you design anything: they show what goes wrong when the
-data lives this way.
+| Path | Purpose |
+|---|---|
+| `data/*.csv` | The studio's raw spreadsheet exports, as provided |
+| `MODEL.md` | ERDs (Mermaid), ambiguity log, design rationale |
+| `sql/00_explore_raw.sql` | Loads the CSVs as they are into the `staging` (scratch) schema and measures what is wrong |
+| `sql/01_schema.sql` | The `studio` schema in third normal form: keys, constraints, delete rules |
+| `sql/02_capacity_guard.sql` | Triggers that make overbooking impossible, even under concurrent bookings |
+| `sql/03_audit.sql` | Append-only audit trail, and least-privilege grants for the application role |
+| `sql/04_seed.sql` | Moves the cleaned data from staging into `studio`; the schema's own rules refuse the bad rows |
+| `sql/05_rule_checks.sql` | 15 checks proving each business rule refuses bad data (rolled back) |
+| `sql/06_business_queries.sql` | The five business questions, each with a one-line note |
+| `sql/07_improvement.sql` | Improvement: `v_session_availability` plus an index, with `EXPLAIN ANALYZE` evidence |
+| `sql/rebuild.sql` | Runs 00, 01, 02, 03, 04, 07 and 05 in order |
+| `java/` | Maven project: JDBC data-access layer for members and class sessions, a demo, and tests |
 
-## Setting up PostgreSQL
+## Requirements
 
-The lab uses **PostgreSQL**. The quickest setup is Docker:
+- PostgreSQL 14 or later (developed and tested on PostgreSQL 19), with `psql` on the PATH
+- Java 21 or later, and Maven 3.9 or later
 
-```bash
-docker run --name labdb -e POSTGRES_PASSWORD=lab -p 5432:5432 -d postgres:17
+## One-time setup
+
+The database and the application role live at server level, so they are created once by hand.
+The role's password is chosen by you and never committed.
+
+```powershell
+psql -U postgres -h localhost -c "CREATE DATABASE akoma;"
+psql -U postgres -h localhost -c "CREATE ROLE akoma_app LOGIN;"
+psql -U postgres -h localhost -d akoma -c "\password akoma_app"
 ```
 
-Then connect with any client (psql, IntelliJ's database tool, DBeaver) to
-`localhost:5432`, user `postgres`, password `lab`. Load the CSV files with your
-client's import tool or with `\copy` in psql.
+So that `psql` and the Java driver do not ask for passwords, put them in a pgpass file
+(Windows: `%APPDATA%\postgresql\pgpass.conf`; macOS/Linux: `~/.pgpass` with permissions `600`):
 
-## What you hand in
+```
+localhost:5432:*:postgres:YOUR_POSTGRES_PASSWORD
+localhost:5432:akoma:akoma_app:YOUR_APP_PASSWORD
+```
 
-See the lab brief for the full list. In short:
+## Build the database
 
-1. **MODEL.md**, committed before you write any schema: your draft ERD and your
-   ambiguity log. Your reviewer reads it, and when it was committed, in the live review.
-2. Your schema (DDL) and seed-data scripts. Your constraints must make an overbooked class impossible.
-3. Your SQL answers to every question in `BUSINESS_QUESTIONS.md`, each with a one-line note.
-4. A Java data-access layer over JDBC for two of your entities, with full create, read,
-   update and delete and a small runnable demo. Every query must use parameters: never
-   build SQL by pasting values into a string.
-5. Your design rationale and one improvement beyond the brief.
+From the repository root:
+
+```powershell
+psql -U postgres -h localhost -d akoma -f sql/rebuild.sql
+```
+
+It rebuilds everything from the CSVs and ends with 15 `PASS` lines from the rule checks. The seed
+reports the two export rows the database refused: booking 94 (the ninth place in an eight-place
+class) and booking 95 (a duplicate booking).
+
+## Answer the business questions
+
+```powershell
+psql -U postgres -h localhost -d akoma -P pager=off -f sql/06_business_queries.sql
+```
+
+## Run the Java demo and tests
+
+The application connects as `akoma_app`. Connection details come from environment variables, never
+from code; the password comes from `AKOMA_DB_PASSWORD` or, if that is unset, the pgpass file.
+
+```powershell
+$env:AKOMA_DB_URL = 'jdbc:postgresql://localhost:5432/akoma'
+$env:AKOMA_DB_USER = 'akoma_app'
+mvn -q -f java/pom.xml compile exec:java
+mvn -f java/pom.xml test
+```
+
+- **The demo** runs create, read, update and delete for members and class sessions (including a
+  virtual class), shows an SQL-injection attempt stored as plain text, and shows the database
+  refusing a duplicate email, deleting a member with history, lowering a full class's capacity,
+  deleting a booked class and double-booking a trainer. It removes everything it creates.
+- **The tests** (37) cover unit behaviour and both DAOs against the seeded database. Each
+  integration test runs in a transaction that is rolled back, so the data is never changed.
