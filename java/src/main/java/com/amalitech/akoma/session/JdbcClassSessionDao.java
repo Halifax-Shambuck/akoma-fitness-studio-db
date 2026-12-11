@@ -1,5 +1,6 @@
 package com.amalitech.akoma.session;
 
+import com.amalitech.akoma.db.DataAccessException;
 import com.amalitech.akoma.db.SqlExceptionTranslator;
 import java.net.URI;
 import java.sql.Connection;
@@ -72,8 +73,9 @@ public final class JdbcClassSessionDao implements ClassSessionDao {
       statement.setInt(4, newSession.capacity());
       bindDelivery(statement, 5, 6, newSession.delivery());
       try (ResultSet row = statement.executeQuery()) {
-        // RETURNING yields exactly the one inserted row, so there is always a row to read.
-        row.next();
+        if (!row.next()) {
+          throw new DataAccessException("Scheduling a class returned no row");
+        }
         return toSession(row);
       }
     } catch (SQLException failure) {
@@ -179,11 +181,23 @@ public final class JdbcClassSessionDao implements ClassSessionDao {
         toDelivery(row.getString("delivery_mode"), row.getString("join_url")));
   }
 
-  private static Delivery toDelivery(String mode, String joinUrl) {
+  // Package-private so the unit test can feed it rows the database's CHECKs would never allow.
+  static Delivery toDelivery(String mode, String joinUrl) {
     return switch (mode) {
       case IN_PERSON -> new Delivery.InPerson();
-      case VIRTUAL -> new Delivery.Virtual(URI.create(joinUrl));
-      default -> throw new IllegalStateException("Unknown delivery mode in database: " + mode);
+      case VIRTUAL -> new Delivery.Virtual(toJoinUrl(joinUrl));
+      default -> throw new DataAccessException("Unknown delivery mode in database: " + mode);
     };
+  }
+
+  private static URI toJoinUrl(String joinUrl) {
+    if (joinUrl == null) {
+      throw new DataAccessException("A virtual class was stored without a join URL");
+    }
+    try {
+      return URI.create(joinUrl);
+    } catch (IllegalArgumentException malformed) {
+      throw new DataAccessException("A virtual class has a malformed join URL", malformed);
+    }
   }
 }

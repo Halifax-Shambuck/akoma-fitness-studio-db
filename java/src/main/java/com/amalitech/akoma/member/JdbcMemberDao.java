@@ -1,5 +1,6 @@
 package com.amalitech.akoma.member;
 
+import com.amalitech.akoma.db.DataAccessException;
 import com.amalitech.akoma.db.SqlExceptionTranslator;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -61,12 +62,14 @@ public final class JdbcMemberDao implements MemberDao {
       statement.setString(2, newMember.email().value());
       statement.setString(3, newMember.phone());
       try (ResultSet row = statement.executeQuery()) {
-        // RETURNING yields exactly the one inserted row, so there is always a row to read.
-        row.next();
+        if (!row.next()) {
+          throw new DataAccessException("Creating a member returned no row");
+        }
         return toMember(row);
       }
     } catch (SQLException failure) {
-      throw SqlExceptionTranslator.translate("create member " + newMember.email(), failure);
+      // No email in the message: it is personal data, and messages end up in logs.
+      throw SqlExceptionTranslator.translate("create member", failure);
     }
   }
 

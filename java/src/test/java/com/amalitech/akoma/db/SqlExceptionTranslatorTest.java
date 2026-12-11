@@ -2,6 +2,7 @@ package com.amalitech.akoma.db;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -30,6 +31,19 @@ class SqlExceptionTranslatorTest {
     DataAccessException translated = SqlExceptionTranslator.translate("save it", failure);
 
     assertEquals(DataAccessException.class, translated.getClass());
+  }
+
+  @Test
+  void aRefusalMessageLeavesOutTheRefusedValues() {
+    SQLException failure = new SQLException(
+        "duplicate key value: (email)=(kwame.o@example.com) already exists", "23505");
+
+    DataAccessException translated = SqlExceptionTranslator.translate("create member", failure);
+
+    assertAll(
+        () -> assertFalse(translated.getMessage().contains("kwame.o@example.com")),
+        () -> assertTrue(translated.getMessage().contains("create member")),
+        () -> assertSame(failure, translated.getCause()));
   }
 
   @Test

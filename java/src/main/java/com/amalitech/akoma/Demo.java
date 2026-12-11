@@ -137,16 +137,18 @@ public final class Demo {
     return new EmailAddress(prefix + "." + System.currentTimeMillis() + "@Example.com");
   }
 
-  // A refusal is the expected outcome here, so it is reported, not rethrown; an unexpected
-  // success is reported too, and any other failure still propagates and stops the demo.
+  // A refusal is the expected outcome here, so it is reported, not rethrown. An unexpected
+  // success means a rule is broken, so it stops the demo with a non-zero exit, as does any
+  // other failure.
   private static void attempt(String description, Runnable change) {
     try {
       change.run();
-      System.out.println("  NOT REFUSED (unexpected): " + description);
     } catch (RuleViolationException refusal) {
       String rule = refusal.violatedRule().orElse("an unnamed rule");
       System.out.println("  refused: " + description + "  [rule: " + rule + "]");
+      return;
     }
+    throw new IllegalStateException("The database should have refused: " + description);
   }
 
   private static void section(String title) {
