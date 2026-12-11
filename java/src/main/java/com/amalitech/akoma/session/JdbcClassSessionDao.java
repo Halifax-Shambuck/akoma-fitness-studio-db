@@ -1,0 +1,166 @@
+package com.amalitech.akoma.session;
+
+import com.amalitech.akoma.db.SqlExceptionTranslator;
+import java.net.URI;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Types;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import javax.sql.DataSource;
+
+/**
+ * Scheduled classes over JDBC. Every statement is a fixed SQL text with ? placeholders; values
+ * only ever travel as parameters, so no input can change the meaning of a statement.
+ */
+public final class JdbcClassSessionDao implements ClassSessionDao {
+
+  private static final String IN_PERSON = "IN_PERSON";
+  private static final String VIRTUAL = "VIRTUAL";
+
+  private static final String INSERT_SQL = """
+      INSERT INTO class_session
+        (class_type_id, trainer_id, starts_at, capacity, delivery_mode, join_url)
+      VALUES (?, ?, ?, ?, ?, ?)
+      RETURNING session_id, class_type_id, trainer_id, starts_at, capacity,
+                delivery_mode, join_url
+      """;
+  private static final String SELECT_BY_ID_SQL = """
+      SELECT session_id, class_type_id, trainer_id, starts_at, capacity, delivery_mode, join_url
+      FROM class_session
+      WHERE session_id = ?
+      """;
+  private static final String SELECT_ALL_SQL = """
+      SELECT session_id, class_type_id, trainer_id, starts_at, capacity, delivery_mode, join_url
+      FROM class_session
+      ORDER BY starts_at, session_id
+      """;
+  private static final String UPDATE_SQL = """
+      UPDATE class_session
+      SET class_type_id = ?, trainer_id = ?, starts_at = ?, capacity = ?,
+          delivery_mode = ?, join_url = ?
+      WHERE session_id = ?
+      """;
+  private static final String DELETE_SQL = """
+      DELETE FROM class_session
+      WHERE session_id = ?
+      """;
+
+  private final DataSource dataSource;
+
+  public JdbcClassSessionDao(DataSource dataSource) {
+    this.dataSource = dataSource;
+  }
+
+  @Override
+  public ClassSession create(NewClassSession newSession) {
+    try (Connection connection = dataSource.getConnection();
+        PreparedStatement statement = connection.prepareStatement(INSERT_SQL)) {
+      statement.setInt(1, newSession.classTypeId());
+      statement.setInt(2, newSession.trainerId());
+      statement.setObject(3, newSession.startsAt());
+      statement.setInt(4, newSession.capacity());
+      bindDelivery(statement, 5, newSession.delivery());
+      try (ResultSet row = statement.executeQuery()) {
+        // RETURNING yields exactly the one inserted row, so there is always a row to read.
+        row.next();
+        return toSession(row);
+      }
+    } catch (SQLException failure) {
+      throw SqlExceptionTranslator.translate("schedule class at " + newSession.startsAt(), failure);
+    }
+  }
+
+  @Override
+  public Optional<ClassSession> findById(int sessionId) {
+    try (Connection connection = dataSource.getConnection();
+        PreparedStatement statement = connection.prepareStatement(SELECT_BY_ID_SQL)) {
+      statement.setInt(1, sessionId);
+      try (ResultSet row = statement.executeQuery()) {
+        return row.next() ? Optional.of(toSession(row)) : Optional.empty();
+      }
+    } catch (SQLException failure) {
+      throw SqlExceptionTranslator.translate("find class " + sessionId, failure);
+    }
+  }
+
+  @Override
+  public List<ClassSession> findAll() {
+    try (Connection connection = dataSource.getConnection();
+        PreparedStatement statement = connection.prepareStatement(SELECT_ALL_SQL);
+        ResultSet rows = statement.executeQuery()) {
+      List<ClassSession> sessions = new ArrayList<>();
+      while (rows.next()) {
+        sessions.add(toSession(rows));
+      }
+      return List.copyOf(sessions);
+    } catch (SQLException failure) {
+      throw SqlExceptionTranslator.translate("list classes", failure);
+    }
+  }
+
+  @Override
+  public boolean update(ClassSession session) {
+    try (Connection connection = dataSource.getConnection();
+        PreparedStatement statement = connection.prepareStatement(UPDATE_SQL)) {
+      statement.setInt(1, session.classTypeId());
+      statement.setInt(2, session.trainerId());
+      statement.setObject(3, session.startsAt());
+      statement.setInt(4, session.capacity());
+      bindDelivery(statement, 5, session.delivery());
+      statement.setInt(7, session.sessionId());
+      return statement.executeUpdate() == 1;
+    } catch (SQLException failure) {
+      throw SqlExceptionTranslator.translate("update class " + session.sessionId(), failure);
+    }
+  }
+
+  @Override
+  public boolean delete(int sessionId) {
+    try (Connection connection = dataSource.getConnection();
+        PreparedStatement statement = connection.prepareStatement(DELETE_SQL)) {
+      statement.setInt(1, sessionId);
+      return statement.executeUpdate() == 1;
+    } catch (SQLException failure) {
+      throw SqlExceptionTranslator.translate("delete class " + sessionId, failure);
+    }
+  }
+
+  // Exhaustive switch over the sealed Delivery type: no default, so a new variant is a
+  // compile error here until it is mapped to its columns.
+  private static void bindDelivery(PreparedStatement statement, int modeIndex, Delivery delivery)
+      throws SQLException {
+    switch (delivery) {
+      case Delivery.InPerson() -> {
+        statement.setString(modeIndex, IN_PERSON);
+        statement.setNull(modeIndex + 1, Types.VARCHAR);
+      }
+      case Delivery.Virtual(URI joinUrl) -> {
+        statement.setString(modeIndex, VIRTUAL);
+        statement.setString(modeIndex + 1, joinUrl.toString());
+      }
+    }
+  }
+
+  private static ClassSession toSession(ResultSet row) throws SQLException {
+    return new ClassSession(
+        row.getInt("session_id"),
+        row.getInt("class_type_id"),
+        row.getInt("trainer_id"),
+        row.getObject("starts_at", OffsetDateTime.class),
+        row.getInt("capacity"),
+        toDelivery(row.getString("delivery_mode"), row.getString("join_url")));
+  }
+
+  private static Delivery toDelivery(String mode, String joinUrl) {
+    return switch (mode) {
+      case IN_PERSON -> new Delivery.InPerson();
+      case VIRTUAL -> new Delivery.Virtual(URI.create(joinUrl));
+      default -> throw new IllegalStateException("Unknown delivery mode in database: " + mode);
+    };
+  }
+}
